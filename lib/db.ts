@@ -38,6 +38,7 @@ function initSchema(database: DatabaseSync) {
       started_at TEXT,
       completed_at TEXT,
       duration_sec INTEGER,
+      acked_at TEXT,
       FOREIGN KEY (pair_id) REFERENCES pairs(id) ON DELETE CASCADE,
       UNIQUE (pair_id, step_order)
     );
@@ -59,6 +60,7 @@ function initSchema(database: DatabaseSync) {
     migrateAddEsxiCheckColumn(database);
     migrateAllowTeamC(database);
     migrateAddSortOrderColumn(database);
+    migrateAddAckedAtColumn(database);
     database.exec("COMMIT");
   } catch (error) {
     database.exec("ROLLBACK");
@@ -116,6 +118,19 @@ function migrateAllowTeamC(database: DatabaseSync) {
   }
 
   database.exec(`PRAGMA user_version = ${TARGET_VERSION}`);
+}
+
+// 按需为 step_instances 增加 acked_at 列（「已知悉」的点亮时刻，业务时区墙钟字符串）。
+// 历史步骤一律为 NULL（视为未点亮），不影响任何既有计时与导出口径。
+// 必须排在 migrateAllowTeamC 之后：那个迁移会按固定列清单重建整张表，
+// 先加列会在重建时被丢掉。
+function migrateAddAckedAtColumn(database: DatabaseSync) {
+  const columns = database
+    .prepare("PRAGMA table_info(step_instances)")
+    .all() as Array<{ name: string }>;
+  if (columns.some((col) => col.name === "acked_at")) return;
+
+  database.exec("ALTER TABLE step_instances ADD COLUMN acked_at TEXT");
 }
 
 // 按需为 pairs 增加 sort_order 列（Pipeline Overview 里人工拖拽出来的展示顺序，值小者在前）。

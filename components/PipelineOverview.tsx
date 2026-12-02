@@ -1,8 +1,8 @@
 "use client";
 
-import { roleLabel, teamLabel } from "@/lib/format";
+import { teamLabel } from "@/lib/format";
 import { teamStyle } from "@/lib/teamStyles";
-import type { PairWithSteps, Ping, Role } from "@/lib/types";
+import type { PairWithSteps } from "@/lib/types";
 import { useEffect, useMemo, useState } from "react";
 import { PipelineProgressDots } from "./PipelineProgressDots";
 
@@ -12,9 +12,6 @@ type PipelineOverviewProps = {
   recentlyUpdated?: ReadonlySet<number>;
   canReorder?: boolean;
   onReorder?: (orderedIds: number[]) => Promise<void>;
-  /** 呼叫提示本体在各自卡片里，总览只标出哪条 pipeline 上有呼叫，点击可跳过去 */
-  pingByPairId?: ReadonlyMap<number, Ping>;
-  role?: Role;
 };
 
 export function PipelineOverview({
@@ -23,8 +20,6 @@ export function PipelineOverview({
   recentlyUpdated,
   canReorder = false,
   onReorder,
-  pingByPairId,
-  role = "guest",
 }: PipelineOverviewProps) {
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
@@ -175,13 +170,26 @@ export function PipelineOverview({
         </p>
       )}
 
-      <div className="space-y-2">
+      {/*
+        用 subgrid 让各行共用同一套列宽：名字列跟最长 hostname 走，进度点竖向对齐。
+        每行自己 flex + 定宽会要么溢到点上，要么短名字留出一大截空白。
+      */}
+      <div
+        className={
+          canReorder
+            ? "grid grid-cols-[auto_minmax(8rem,max-content)_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
+            : "grid grid-cols-[minmax(8rem,max-content)_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
+        }
+      >
         {ordered.map((pair) => {
           const justUpdated = recentlyUpdated?.has(pair.id) ?? false;
-          const ping = pingByPairId?.get(pair.id) ?? null;
-          const incomingPing =
-            ping && ping.toRole === role && !ping.ackedAt ? ping : null;
-          const myPing = ping && ping.fromRole === role ? ping : null;
+          // 当前步骤已被归属方点亮「已知悉」。只在点亮时出标记：
+          // 没标记就是还没人认领，行里已经写着「等 xxx #N」，不必再加一条噪音。
+          const currentAcked =
+            pair.current_step_order !== null &&
+            pair.steps.some(
+              (s) => s.step_order === pair.current_step_order && s.acked_at
+            );
           const isDragging = dragId === pair.id;
           const isDropTarget = canReorder && overId === pair.id && !isDragging;
           return (
@@ -224,7 +232,7 @@ export function PipelineOverview({
               setDragId(null);
               setOverId(null);
             }}
-            className={`flex w-full cursor-pointer flex-wrap items-center gap-3 rounded-lg px-3 py-2 text-left transition-all duration-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`col-span-full grid cursor-pointer grid-cols-subgrid items-center rounded-lg px-3 py-2 text-left transition-all duration-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               isDragging ? "opacity-40" : ""
             } ${
               isDropTarget
@@ -243,12 +251,18 @@ export function PipelineOverview({
                 ⠿
               </span>
             )}
-            <span className="flex w-44 shrink-0 items-center gap-2">
-              <span className="shrink-0 text-xs font-semibold text-slate-700">
+            <span className="flex min-w-0 max-w-[22rem] items-center gap-2 overflow-hidden">
+              <span
+                className="min-w-0 truncate text-xs font-semibold text-slate-700"
+                title={`${pair.switch1}–${pair.switch2}`}
+              >
                 {pair.switch1}–{pair.switch2}
               </span>
               {pair.owner && (
-                <span className="truncate rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                <span
+                  className="max-w-[4.5rem] shrink-0 truncate rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                  title={pair.owner}
+                >
                   {pair.owner}
                 </span>
               )}
@@ -261,32 +275,20 @@ export function PipelineOverview({
               compact
               alignToFullLayout
             />
-            {justUpdated && (
-              <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                刚更新
-              </span>
-            )}
-            {incomingPing && (
-              <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
-                {roleLabel(incomingPing.fromRole)} 待你确认
-              </span>
-            )}
-            {myPing && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                  myPing.ackedAt
-                    ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                    : "bg-slate-200 text-slate-600"
-                }`}
-              >
-                {myPing.ackedAt
-                  ? `${roleLabel(myPing.toRole)} 已确认`
-                  : `已呼叫 ${roleLabel(myPing.toRole)}`}
-              </span>
-            )}
-            <span className="ml-auto text-[10px] text-slate-400">
+            <span className="flex min-w-0 items-center gap-2">
+              {justUpdated && (
+                <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  刚更新
+                </span>
+              )}
+              {currentAcked && pair.waiting_team && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200">
+                  👍 {teamLabel(pair.waiting_team)} 已知悉
+                </span>
+              )}
+            </span>
+            <span className="justify-self-end text-[10px] text-slate-400">
               {pair.status === "completed" ? (
                 <span className="font-medium text-emerald-600">已完成</span>
               ) : pair.waiting_team ? (

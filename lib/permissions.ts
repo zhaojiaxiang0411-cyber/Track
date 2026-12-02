@@ -33,8 +33,7 @@ export function canEditInfo(role: Role): boolean {
   return role === "admin" || role === "homison";
 }
 
-// 是否参与协作：登录用户（guest 只读，不发起也不确认呼叫）。
-// 呼叫相关的权限都先过这道门，再各自附加条件。
+// 是否参与协作：登录用户（guest 只读，不点亮「已知悉」）。
 export function isCollaborator(role: Role): boolean {
   return role === "admin" || role === "homison";
 }
@@ -46,28 +45,10 @@ export function teamOwnerRole(team: Team): Role {
   return team === "B" ? "homison" : "admin";
 }
 
-// 能否发起「呼叫对方确认」：登录 + 当前进行中的步骤正是被呼叫方的活。
-// 收紧到这个时机是因为呼叫的语义是「轮到你了，回一声看到没」——等着自己干活时
-// 去催对方毫无意义，pipeline 已完成（waitingTeam 为 null）时同样没什么要确认的。
-export function canSendPing(role: Role, waitingTeam: Team | null): boolean {
-  if (!isCollaborator(role)) return false;
-  if (waitingTeam === null) return false;
-  const toRole = pingTargetRole(role);
-  return toRole !== null && toRole === teamOwnerRole(waitingTeam);
-}
-
-// 能否确认某个呼叫：只有被呼叫的那一方。
-// 别放宽成「任意登录用户」——发起方自己点掉回执，就等于自问自答，这个功能也就没意义了。
-// 这里刻意不看步骤归属：呼叫发出后对方可能已经推进了流水线，
-// 回执是给发起方看的，不该因为时机变了就点不动。
-export function canAckPing(role: Role, toRole: Role): boolean {
-  return isCollaborator(role) && role === toRole;
-}
-
-// 呼叫对象恒为另一方。这里用 Role 而不是 Team 表达方向：Team C（esxi）没有独立账号，
-// 用 team 会得出「呼叫 esxi」这种没人能确认的目标。
-export function pingTargetRole(role: Role): Role | null {
-  if (role === "admin") return "homison";
-  if (role === "homison") return "admin";
-  return null;
+// 能否点亮某个步骤的「已知悉」👍：只有该步骤的归属方自己。
+// 刻意不复用 canCompleteStep —— 那个函数对 admin 的任意 team 都返回 true，
+// 复用会让 cisco 替 homison 点亮「我知道了」，这个标记也就不代表任何人真看到了。
+// Team C（esxi）没有独立账号、由 cisco 代点，teamOwnerRole 已把它归到 admin。
+export function canAckStep(role: Role, team: Team): boolean {
+  return isCollaborator(role) && role === teamOwnerRole(team);
 }

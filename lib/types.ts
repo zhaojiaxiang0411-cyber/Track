@@ -38,6 +38,11 @@ export interface StepInstance {
   started_at: string | null;
   completed_at: string | null;
   duration_sec: number | null;
+  /**
+   * 「已知悉」的点亮时刻（业务时区墙钟字符串），NULL 表示未点亮。
+   * 由该步骤的归属方在轮到自己时点亮，纯协作提示，不参与计时与导出。
+   */
+  acked_at: string | null;
 }
 
 export interface PairWithSteps extends Pair {
@@ -56,22 +61,6 @@ export type PairFilter =
 
 // admin = cisco（全部权限）；homison = 仅 homison 步骤；guest = 未登录只读
 export type Role = "admin" | "homison" | "guest";
-
-/**
- * 一次「呼叫对方确认」。点完步骤后不确定对方看到了，就主动喊一声，对方回执「已收到」。
- * 与其他类型不同，它不是数据库行——只存服务端内存（见 lib/pings.ts）。
- */
-export interface Ping {
-  pairId: number;
-  /** 发起时该 pair 的 current_step_order；对方推进流水线后据此自动作废 */
-  stepOrder: number | null;
-  fromRole: Role;
-  /** 被呼叫方，恒为另一方（见 pingTargetRole） */
-  toRole: Role;
-  /** 业务时区墙钟字符串（nowLocalString） */
-  createdAt: string;
-  ackedAt: string | null;
-}
 
 export interface SessionUser {
   username: string;

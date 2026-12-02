@@ -36,6 +36,7 @@ function rowToStep(row: Record<string, unknown>): StepInstance {
     started_at: (row.started_at as string | null) ?? null,
     completed_at: (row.completed_at as string | null) ?? null,
     duration_sec: (row.duration_sec as number | null) ?? null,
+    acked_at: (row.acked_at as string | null) ?? null,
   };
 }
 
@@ -327,6 +328,51 @@ export function completeStep(pairId: number, stepOrder: number): PairWithSteps {
   return updated;
 }
 
+// 点亮 / 熄灭某一步的「已知悉」👍：轮到自己时按一下，告诉上一步的人「我看到了」。
+// 调用方须先用 canAckStep 校验身份（归属方本人），这里只管时机与写入。
+//
+// 只允许作用于当前进行中的那一步：已完成的步骤再点「我知道了」没有意义，
+// 还没轮到的步骤提前点等于替未来的自己打包票，两者都会让这个标记失真。
+// 它纯粹是协作提示，不参与计时、不影响 completeStep 的顺序校验，也不进 CSV。
+export function setStepAck(
+  pairId: number,
+  stepOrder: number,
+  acked: boolean
+): PairWithSteps {
+  const db = getDb();
+  const pair = getPairById(pairId);
+  if (!pair) throw new Error("Pair 不存在");
+
+  const step = pair.steps.find((s) => s.step_order === stepOrder);
+  if (!step) throw new Error("步骤不存在");
+
+  if (pair.current_step_order !== stepOrder) {
+    throw new Error(
+      pair.current_step_order === null
+        ? "该 pipeline 已完成，无需再标记已知悉"
+        : `只能标记当前进行中的步骤 #${pair.current_step_order}（可能已被推进，请刷新页面）`
+    );
+  }
+
+  // 幂等：重复点同一个状态不刷新时刻，免得「什么时候看到的」被后来的误触改掉
+  const ackedAt = step.acked_at;
+  if (acked === (ackedAt !== null)) return pair;
+
+  db.prepare(
+    "UPDATE step_instances SET acked_at = ? WHERE pair_id = ? AND step_order = ?"
+  ).run(acked ? nowLocalString() : null, pairId, stepOrder);
+
+  const updated = getPairById(pairId);
+  if (!updated) throw new Error("更新失败");
+
+  broadcast("pair_updated", {
+    pairId,
+    action: acked ? "step_acked" : "step_unacked",
+    stepOrder,
+  });
+  return updated;
+}
+
 // completeStep 的逆操作：把误点的步骤退回未完成，交回对应 team 重新点击。
 // 必须显式传入 stepOrder 并校验它就是当前最后一个已完成步骤：SSE 有延迟，
 // 发起撤回的人看到的「最后一步」可能已经过时（别人刚点完了下一步），
@@ -354,6 +400,7 @@ export function revertStepCompletion(
   runTransaction(() => {
     // started_at 原样保留：该步从上一步完成时刻就已开始，重做后的耗时
     // 应包含误操作与纠正的全部墙上时间，与现场报表口径一致。
+    // acked_at 同样保留：这一步又回到归属方手上，他本来就已经知悉了。
     db.prepare(
       `UPDATE step_instances
        SET completed_at = NULL, duration_sec = NULL
@@ -361,9 +408,13 @@ export function revertStepCompletion(
     ).run(pairId, stepOrder);
 
     // 下一步的 started_at 当初是被本步的完成时刻写入的，一并清掉；
+    // 它的「已知悉」也只有在轮到它时才点得亮，退回未开始后同样要熄灭，
+    // 否则下次再轮到它时会带着一个上一轮的旧标记。
     // 撤回的是最后一步时该行不存在，UPDATE 影响 0 行，无副作用。
     db.prepare(
-      `UPDATE step_instances SET started_at = NULL WHERE pair_id = ? AND step_order = ?`
+      `UPDATE step_instances
+       SET started_at = NULL, acked_at = NULL
+       WHERE pair_id = ? AND step_order = ?`
     ).run(pairId, stepOrder + 1);
 
     // 撤回最后一步意味着 pair 不再是完成态

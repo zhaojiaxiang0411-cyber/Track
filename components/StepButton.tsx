@@ -18,6 +18,10 @@ type StepButtonProps = {
   canComplete: boolean;
   onComplete: (stepOrder: number) => Promise<void>;
   completing: number | null;
+  /** 当前用户是否就是该步骤的归属方（能点亮「已知悉」👍 的只有他本人） */
+  canAck: boolean;
+  onAck: (stepOrder: number, acked: boolean) => Promise<void>;
+  acking: number | null;
   id?: string;
 };
 
@@ -41,6 +45,9 @@ export function StepButton({
   canComplete,
   onComplete,
   completing,
+  canAck,
+  onAck,
+  acking,
   id,
 }: StepButtonProps) {
   const isDone = Boolean(step.completed_at);
@@ -69,6 +76,11 @@ export function StepButton({
     className += "border-slate-200 bg-slate-50 text-slate-400";
   }
 
+  const isAcked = Boolean(step.acked_at);
+  // 👍 只在轮到这一步时才有意义；已点亮的则一直留着，作为「他当时看到了」的记录。
+  const showAck = (isCurrent && !isDone) || isAcked;
+  const ackEnabled = canAck && isCurrent && !isDone && acking !== step.step_order;
+
   const handleClick = async () => {
     if (!isActionable || isBusy) return;
     const confirmed = window.confirm(
@@ -78,7 +90,20 @@ export function StepButton({
     await onComplete(step.step_order);
   };
 
-  return (
+  const handleAck = async () => {
+    if (!ackEnabled) return;
+    await onAck(step.step_order, !isAcked);
+  };
+
+  const ackTitle = isAcked
+    ? `${teamLabel(step.team)} 已知悉 ${formatDateTime(step.acked_at)}${
+        ackEnabled ? "（点击取消）" : ""
+      }`
+    : ackEnabled
+      ? "点亮表示你已经知道轮到自己了"
+      : `等 ${teamLabel(step.team)} 确认已知悉`;
+
+  const stepButton = (
     <button
       type="button"
       id={id}
@@ -129,5 +154,36 @@ export function StepButton({
         <span className="mt-1 text-[10px] opacity-90">🔒 需 {teamLabel(step.team)}</span>
       )}
     </button>
+  );
+
+  if (!showAck) return stepButton;
+
+  // 👍 与步骤按钮是兄弟节点而非嵌套：button 套 button 是非法 HTML，
+  // 浏览器会把内层拆出去，点 👍 就变成点了「完成步骤」。
+  // 外层用 flex 而非 block：步骤条是 flex 行，按钮本来靠 stretch 对齐成等高，
+  // 套一层 block 包裹会让里面的按钮缩回内容高度，这一格就比旁边矮一截。
+  return (
+    <div className="relative flex">
+      {stepButton}
+      <button
+        type="button"
+        onClick={handleAck}
+        disabled={!ackEnabled}
+        title={ackTitle}
+        aria-label={ackTitle}
+        aria-pressed={isAcked}
+        className={`absolute right-1 top-1 rounded-full px-1 text-[11px] leading-none transition-all ${
+          isAcked
+            ? "bg-white opacity-100 shadow-sm ring-1 ring-slate-300"
+            : "grayscale opacity-40"
+        } ${
+          ackEnabled
+            ? "cursor-pointer hover:opacity-100 hover:grayscale-0"
+            : "cursor-default"
+        }`}
+      >
+        👍
+      </button>
+    </div>
   );
 }
