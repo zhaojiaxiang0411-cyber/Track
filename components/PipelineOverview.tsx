@@ -171,14 +171,14 @@ export function PipelineOverview({
       )}
 
       {/*
-        用 subgrid 让各行共用同一套列宽：名字列跟最长 hostname 走，进度点竖向对齐。
-        每行自己 flex + 定宽会要么溢到点上，要么短名字留出一大截空白。
+        用 subgrid 让各行共用同一套列宽：hostname、Owner、进度点各自成列并竖向对齐。
+        Owner 必须独立成列，否则会被挤在名字格里截断（如 Zhengri - Ray → Zhengri - …）。
       */}
       <div
         className={
           canReorder
-            ? "grid grid-cols-[auto_minmax(8rem,max-content)_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
-            : "grid grid-cols-[minmax(8rem,max-content)_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
+            ? "grid grid-cols-[auto_minmax(8rem,max-content)_max-content_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
+            : "grid grid-cols-[minmax(8rem,max-content)_max-content_max-content_auto_minmax(min-content,1fr)] gap-x-3 gap-y-2 overflow-x-auto"
         }
       >
         {ordered.map((pair) => {
@@ -251,21 +251,21 @@ export function PipelineOverview({
                 ⠿
               </span>
             )}
-            <span className="flex min-w-0 max-w-[22rem] items-center gap-2 overflow-hidden">
-              <span
-                className="min-w-0 truncate text-xs font-semibold text-slate-700"
-                title={`${pair.switch1}–${pair.switch2}`}
-              >
-                {pair.switch1}–{pair.switch2}
-              </span>
-              {pair.owner && (
+            <span
+              className="min-w-0 max-w-[22rem] truncate text-xs font-semibold text-slate-700"
+              title={`${pair.switch1}–${pair.switch2}`}
+            >
+              {pair.switch1}–{pair.switch2}
+            </span>
+            <span className="min-w-0">
+              {pair.owner ? (
                 <span
-                  className="max-w-[4.5rem] shrink-0 truncate rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                  className="inline-block max-w-[18rem] truncate rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-600"
                   title={pair.owner}
                 >
                   {pair.owner}
                 </span>
-              )}
+              ) : null}
             </span>
             <PipelineProgressDots
               steps={pair.steps}

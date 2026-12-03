@@ -64,7 +64,7 @@ export function StepButton({
     isCurrent && !isDone && !excludedFromTiming && Boolean(step.started_at);
 
   let className =
-    "relative flex min-w-[7.5rem] flex-col rounded-lg border px-2 py-2 text-left text-xs transition-all ";
+    "relative flex min-w-[7.5rem] flex-1 flex-col rounded-lg border px-2 py-2 text-left text-xs transition-all ";
 
   if (isDone) {
     className += style.buttonDone;
@@ -77,9 +77,11 @@ export function StepButton({
   }
 
   const isAcked = Boolean(step.acked_at);
-  // 👍 只在轮到这一步时才有意义；已点亮的则一直留着，作为「他当时看到了」的记录。
-  const showAck = (isCurrent && !isDone) || isAcked;
-  const ackEnabled = canAck && isCurrent && !isDone && acking !== step.step_order;
+  // 进行中才出可点的 👍；已点亮的完成后收到时间旁边，不再占角落。
+  const showAck = isCurrent && !isDone;
+  const ackEnabled = canAck && showAck && acking !== step.step_order;
+  // 右上角要给 👍 留空，否则会盖住「#N · team」
+  if (showAck) className += " pr-9";
 
   const handleClick = async () => {
     if (!isActionable || isBusy) return;
@@ -97,93 +99,102 @@ export function StepButton({
 
   const ackTitle = isAcked
     ? `${teamLabel(step.team)} 已知悉 ${formatDateTime(step.acked_at)}${
-        ackEnabled ? "（点击取消）" : ""
+        ackEnabled ? "（再点取消）" : ""
       }`
     : ackEnabled
       ? "点亮表示你已经知道轮到自己了"
       : `等 ${teamLabel(step.team)} 确认已知悉`;
 
-  const stepButton = (
-    <button
-      type="button"
-      id={id}
-      onClick={handleClick}
-      disabled={!isActionable || isBusy}
-      className={className}
-      title={
-        isActionable
-          ? `点击完成（${teamLabel(step.team)}）`
-          : isCurrentLocked
-            ? `无权操作：该步骤需 ${teamLabel(step.team)} 账号`
-            : isDone
-              ? `已完成 ${formatDateTime(step.completed_at)}`
-              : "等待前序步骤"
-      }
-    >
-      <span className="mb-0.5 font-mono text-[10px] opacity-80">
-        #{step.step_order} · {teamLabel(step.team)}
-      </span>
-      <span className="font-medium leading-tight">{displayLabel}</span>
-      {phaseTarget.switchName ? (
-        <span className="mt-0.5 font-mono text-[12px] font-bold leading-tight tracking-tight">
-          <span className="font-normal opacity-60">SW </span>
-          {phaseTarget.switchName}
-        </span>
-      ) : (
-        <span className="mt-0.5 text-[10px] opacity-75">
-          {phaseTarget.phase}
-        </span>
-      )}
-      {isDone && (
-        <span className="mt-1 text-[10px] opacity-90">
-          ✓ {formatDateTime(step.completed_at)}
-          {!excludedFromTiming && step.duration_sec !== null && (
-            <span className="ml-1">({formatDuration(step.duration_sec)})</span>
-          )}
-        </span>
-      )}
-      {showLiveDuration && !isBusy && (
-        <span className="mt-1 text-[10px] font-medium opacity-90">
-          ⏱ 已进行 <LiveDuration startedAt={step.started_at!} />
-        </span>
-      )}
-      {isBusy && (
-        <span className="mt-1 text-[10px] italic opacity-80">提交中…</span>
-      )}
-      {isCurrentLocked && (
-        <span className="mt-1 text-[10px] opacity-90">🔒 需 {teamLabel(step.team)}</span>
-      )}
-    </button>
-  );
-
-  if (!showAck) return stepButton;
-
-  // 👍 与步骤按钮是兄弟节点而非嵌套：button 套 button 是非法 HTML，
-  // 浏览器会把内层拆出去，点 👍 就变成点了「完成步骤」。
-  // 外层用 flex 而非 block：步骤条是 flex 行，按钮本来靠 stretch 对齐成等高，
-  // 套一层 block 包裹会让里面的按钮缩回内容高度，这一格就比旁边矮一截。
   return (
-    <div className="relative flex">
-      {stepButton}
+    <div className="relative flex min-w-[7.5rem]">
       <button
         type="button"
-        onClick={handleAck}
-        disabled={!ackEnabled}
-        title={ackTitle}
-        aria-label={ackTitle}
-        aria-pressed={isAcked}
-        className={`absolute right-1 top-1 rounded-full px-1 text-[11px] leading-none transition-all ${
-          isAcked
-            ? "bg-white opacity-100 shadow-sm ring-1 ring-slate-300"
-            : "grayscale opacity-40"
-        } ${
-          ackEnabled
-            ? "cursor-pointer hover:opacity-100 hover:grayscale-0"
-            : "cursor-default"
-        }`}
+        id={id}
+        onClick={handleClick}
+        disabled={!isActionable || isBusy}
+        className={className}
+        title={
+          isActionable
+            ? `点击完成（${teamLabel(step.team)}）`
+            : isCurrentLocked
+              ? `无权操作：该步骤需 ${teamLabel(step.team)} 账号`
+              : isDone
+                ? `已完成 ${formatDateTime(step.completed_at)}`
+                : "等待前序步骤"
+        }
       >
-        👍
+        <span className="mb-0.5 font-mono text-[10px] opacity-80">
+          #{step.step_order} · {teamLabel(step.team)}
+        </span>
+        <span className="font-medium leading-tight">{displayLabel}</span>
+        {phaseTarget.switchName ? (
+          <span className="mt-0.5 font-mono text-[12px] font-bold leading-tight tracking-tight">
+            <span className="font-normal opacity-60">SW </span>
+            {phaseTarget.switchName}
+          </span>
+        ) : (
+          <span className="mt-0.5 text-[10px] opacity-75">
+            {phaseTarget.phase}
+          </span>
+        )}
+        {isDone && (
+          <span className="mt-1 text-[10px] opacity-90">
+            ✓ {formatDateTime(step.completed_at)}
+            {!excludedFromTiming && step.duration_sec !== null && (
+              <span className="ml-1">({formatDuration(step.duration_sec)})</span>
+            )}
+            {isAcked && (
+              <span title={ackTitle} className="ml-0.5" aria-label={ackTitle}>
+                👍
+              </span>
+            )}
+          </span>
+        )}
+        {showLiveDuration && !isBusy && (
+          <span className="mt-1 text-[10px] font-medium opacity-90">
+            ⏱ 已进行 <LiveDuration startedAt={step.started_at!} />
+          </span>
+        )}
+        {isBusy && (
+          <span className="mt-1 text-[10px] italic opacity-80">提交中…</span>
+        )}
+        {isCurrentLocked && (
+          <span className="mt-1 text-[10px] opacity-90">
+            🔒 需 {teamLabel(step.team)}
+          </span>
+        )}
       </button>
+      {showAck && (
+        // 与步骤按钮是兄弟节点：button 套 button 是非法 HTML。
+        // 外圈 44px 热区、内圈 32px 圆点：点起来够大，看起来不像第二条 CTA。
+        <button
+          type="button"
+          onClick={handleAck}
+          disabled={!ackEnabled}
+          title={ackTitle}
+          aria-label={ackTitle}
+          aria-pressed={isAcked}
+          className={`absolute right-0 top-0 z-10 flex h-11 w-11 items-center justify-center rounded-full disabled:opacity-100 ${
+            ackEnabled ? "cursor-pointer" : "cursor-default"
+          }`}
+        >
+          <span
+            className={`flex h-8 w-8 items-center justify-center rounded-full text-[16px] leading-none transition duration-150 ${
+              isAcked
+                ? "bg-white shadow-md ring-1 ring-black/10"
+                : "bg-white/55 ring-1 ring-black/10"
+            } ${
+              ackEnabled
+                ? "hover:scale-110 hover:bg-white hover:shadow-md"
+                : ""
+            }`}
+          >
+            <span className={isAcked ? "" : "opacity-40"} aria-hidden>
+              {acking === step.step_order ? "…" : "👍"}
+            </span>
+          </span>
+        </button>
+      )}
     </div>
   );
 }
